@@ -1,0 +1,86 @@
+---
+title: "AI Agents That Matter — reading notes"
+author: "Dineth Wijayawardana"
+date: 2026-10-25
+date-modified: 2026-10-25
+description: "Cost-controlled comparisons, simple baselines, and matching holdouts to the generality claimed for an agent."
+categories: [reading, agents, evaluations]
+---
+
+## Source and scope
+
+[AI Agents That Matter](https://arxiv.org/abs/2407.01502), Sayash Kapoor, Benedikt Stroebl, Zachary S. Siegel, Nitya Nadgir, and Arvind Narayanan. These notes refer to **arXiv v1, submitted 1 July 2024**, checked on **25 October 2026**. The linked version is an arXiv preprint; no peer-review status is asserted here.
+
+This is a partial reading entry covering the thesis, cost-controlled comparisons, and holdout design. Repeated points from the abstract and introduction have been merged. Findings describe the paper's systems and experiments in 2024, not a verified account of today's agents. No experiments have been personally reproduced.
+
+## Central thesis
+
+The authors identify shortcomings in agent evaluation that can undermine usefulness in real applications:
+
+1. **Accuracy receives too much attention relative to cost.** Agents can become needlessly complex and expensive. Evaluate and optimize cost alongside accuracy.
+2. **Model developers and downstream developers have different evaluation needs.** People building language models and people building applications using those models may need different comparisons.
+3. **Inadequate holdouts allow overfitting and shortcuts.** Benchmark performance may fail to transfer to cases the system was not developed around.
+4. **Insufficient standardization undermines reproducibility.** Evaluation differences make it difficult to tell whether reported gains reflect better agent design.
+
+Agents may perform harder, more realistic tasks with multiple valid solutions and can cost much more than a single model call. These properties create additional benchmarking challenges.
+
+## Why cost-controlled comparisons matter
+
+The models underlying agents are probabilistic. Calling a model repeatedly can improve the chance of finding a correct answer while increasing cost. Accuracy gains alone therefore do not establish that a more elaborate architecture is responsible for better performance.
+
+This matters even when the immediate goal is identifying an innovative design rather than saving money: a comparison needs to distinguish benefits from the design from benefits of spending more on inference.
+
+### Concrete experiment: simple baselines on HumanEval
+
+The authors compare complex coding agents with zero-shot models and simple strategies. The following details were checked against Section 2:
+
+| Baseline | Procedure |
+|---|---|
+| Zero-shot model | Generate a solution without a surrounding agent architecture. |
+| Retry | On failure of the problem's provided example tests, retry at temperature 0, with up to five attempts. |
+| Warming | Use the retry strategy while gradually increasing temperature from 0 to 0.5. |
+| Escalation | Start with a cheap model and move to more expensive models when the example tests fail. |
+
+In this experiment, the authors report **no significant accuracy difference between warming and the best-performing complex architecture**. Several complex agents cost substantially more for similar accuracy. This supports the need to compare against simple baselines and examine accuracy and cost together.
+
+The result does not establish that complex agent designs never help. Its scope is the systems, tasks, and evaluation protocol tested in the paper.
+
+## Holdouts and generality {#holdouts-and-generality}
+
+A **holdout set** contains cases kept separate from the cases used to train or improve a system. It tests performance on cases the system was not specifically developed around.
+
+For example, while building a maths tutor, use 80 problems to inspect mistakes and improve the instructions, then reserve another 20 for evaluation. Those 20 form the holdout set.
+
+**Distribution shift** means the distribution of cases or conditions differs from the one used during training or development. One example is a flight-booking website changing its layout.
+
+The paper distinguishes four levels of intended generality:
+
+| Level | Intended scope | What should be held out | Benchmarks with appropriate holdouts in the authors' survey |
+|---|---|---|---|
+| Distribution-specific | A particular task under the same distribution, such as a specified collection of grade-school maths problems | New samples from the same distribution | 1 / 1 |
+| Task-specific | The same task under changing conditions, such as booking flights despite website changes | Samples from a different distribution | 3 / 6 |
+| Domain-general | Different tasks within one domain, such as web browsing | Entire tasks | 1 / 8 |
+| General-purpose / fully general | Tasks across different domains, such as web browsing and robotics | Entire domains | 0 / 2 |
+
+*Adapted from Table 1 and the attached table image. Counts are from the paper's survey of 17 benchmarks, not a current inventory. The authors' definition of an appropriate holdout also counts stated intent to create one.*
+
+The guiding principle is that **broader generality claims require broader separation between development and evaluation**. New examples of familiar tasks cannot establish that an agent handles entirely new tasks or domains.
+
+The authors question whether a separate general-purpose benchmark is necessary, or whether combining domain-general benchmarks would be sufficient.
+
+## Editorial clarifications
+
+*Assistant-added context, separate from my submitted interpretations:*
+
+- Retrying is a legitimate application strategy when a system can identify a successful attempt. The methodological problem is attributing gains to a complex design without comparing against retries under comparable resource budgets.
+- The tests available to an agent during an attempt must be distinguished from the final evaluation tests. Passing the provided example tests does not guarantee a correct solution.
+- Temperature 0 does not guarantee identical outputs across calls in the paper's setup.
+- The 80/20 tutor example illustrates separation; it is not a prescribed split. Once holdout results guide changes, reserve fresh evaluation cases for an independent final assessment.
+- Distribution shift concerns a change in the distribution of inputs or conditions; merely seeing another new example from the same distribution is not necessarily a shift.
+- The table's categories express the authors' framework. Task-specific means accounting for distribution shifts within the same task; it does not mean all possible shifts have been covered.
+
+## Record
+
+No project hypothesis or experiment is selected by this entry. The submitted note ends with an unfinished “1.”; no missing continuation has been inferred.
+
+[Original submitted notes](https://github.com/dinethcw/agentic-infrastructure/blob/main/records/2026-10-25-ai-agents-that-matter.md), preserved separately. AI assistance was used for organization, removing repetition, source checks, light copyediting, table transcription, and the separately labeled editorial clarifications.
