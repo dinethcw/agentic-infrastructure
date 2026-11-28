@@ -1,6 +1,7 @@
 # Project documentation workflow
 
 ## Ownership and intake
+- Treat successive submitted note passages as parts of the current paper's single noteset until Dineth says “done,” indicates the end, or explicitly changes papers. Consolidate incrementally; do not ask him to identify each part. Completion and public publication approval remain distinct.
 - Dineth owns interpretations, hypotheses, decisions, and conclusions.
 - Treat pasted reading notes as documentation input when he asks to document/save them. Preserve original wording in a dated source record only when approved for public storage.
 - A pasted note is not by itself approval for public publication. Prepare a faithful draft in the conversation or a private location, then publish when requested or under explicit standing publication authorization.

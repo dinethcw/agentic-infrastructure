@@ -1,0 +1,224 @@
+---
+title: "ParaRecover — reading notes"
+author: "Dineth Wijayawardana"
+date: 2026-11-15
+date-modified: 2026-11-28
+description: "Work in progress: DAG-based execution, simulated tools, error taxonomy, and the SDE evaluation rubric."
+categories: [reading, agents, evaluations, recovery]
+---
+
+## Source and scope
+
+[ParaRecover: A Process-Level Benchmark for Error Localization and Recovery in Parallel Tool-Use Agents](https://aclanthology.org/2026.emnlp-main.975/), Bowen Guan, Zhentao Yin, and Yanming Shen. Published in the proceedings of EMNLP 2026, October 24–29, pages 22479–22496. [PDF](https://aclanthology.org/2026.emnlp-main.975.pdf). Source checked 15 November 2026.
+
+**Partial reading notes — Parts 1–12, published 28 November 2026.** These notes cover the motivation, difficulty levels, rubric, DAG formulation, layers, dynamic execution-state inference, executable frontier, reflection mapping, task sources, simulated tool environment, error taxonomy, and data composition. No experiments have been personally reproduced. Further parts will be consolidated into this entry until I indicate that the notes are complete.
+
+## Motivation
+
+LLM-agent tasks increasingly involve multiple rounds of tool use, with some operations running in parallel. Evaluating planning, decision-making, and recovery in these settings is therefore important.
+
+The authors argue that existing agent evaluations commonly emphasize final outcomes, which provide limited evidence about the reliability of the process. An agent might complete a task despite redundant calls or incorrect recovery strategies, increasing costs in a deployed system.
+
+## Benchmark and difficulty levels
+
+ParaRecover evaluates error localization and replanning in complex, multi-turn parallel tool-use processes.
+
+| Level | Error setting |
+|---|---|
+| LEVEL-1 | Recent errors confined to the immediately preceding round, without cross-round propagation. |
+| LEVEL-2 | Multiple co-existing errors and/or errors that propagate across rounds. |
+
+### LEVEL-1: recent, localized errors
+
+LEVEL-1 includes both manually selected real rollout errors and synthetically introduced errors. The error is restricted to the immediately preceding round, either in the generated plan or in a tool response, and has not yet propagated across rounds. The agent is primarily required to identify and correct a recent error.
+
+In the step notation used below, when the agent is making decision \(t\), the error originates in round \(t-1\). Tool results from that execution are available as observations \(O^{(t)}\).
+
+### LEVEL-2: accumulated and propagated errors
+
+LEVEL-2 targets harder cases involving multiple co-existing errors and cross-round propagation. From recorded rollouts, the authors extract cases where errors remain unresolved and affect later rounds, or where additional errors appear later.
+
+For augmented cases, they randomly inject error types into downstream steps of already flawed trajectories. This tests whether an agent can recover from a longer history containing unresolved or compounded errors, beyond merely detecting a recent mistake.
+
+## SDE rubric
+
+To address the limits of binary metrics for complex agent trajectories, the authors propose a fine-grained, multidimensional evaluation framework: the **SDE rubric**. Its three dimensions assess complementary aspects of the execution process:
+
+| Dimension | Capability assessed |
+|---|---|
+| **S — Structural Integrity** | Maintaining a valid structure for multi-turn parallel execution. |
+| **D — Diagnostic Reasoning** | Localizing errors. |
+| **E — Evolutionary Strategy** | Replanning after errors. |
+
+### Structural Integrity (S)
+
+This dimension assesses the generated DAG's formal correctness and executability through five checks:
+
+| Check | What it assesses | Plain-language interpretation | Scores |
+|---|---|---|---|
+| **S1 — Thought-DAG Consistency** | Whether the generated reflection \(\tau^{(t)}\) agrees with the updated DAG \(G^{(t)}\) | Does the plan match what the agent says it intends to do? | 1 / 0.5 / 0 |
+| **S2 — Topological Dependency** | Correct dependencies, independence of parallel operations, and valid causal links | Are operations ordered or parallelized consistently with their prerequisites? | 1 / 0.5 / 0 |
+| **S3 — Tool Call Legality** | Valid tools and arguments | Do the calls comply with the available tool definitions? | 1 / 0.5 / 0 |
+| **S4 — State Advancement Correctness** | Node status updates based on prior execution feedback | Does the graph correctly mark what has and has not completed? | 1 / 0.5 / 0 |
+| **S5 — Topological Parsability** | Whether the execution engine can parse the generated graph | Can the engine read the graph's structure? | 1 / 0 |
+
+S1–S4 allow full credit, partial credit, or no credit according to the individual criteria. S5 is binary.
+
+*Assistant clarifications:* S1 compares the reflection and graph generated at the same step, rather than necessarily a previous thought. The graph is \(G^{(t)}\); \(\theta\) denotes the agent's model parameters in \(A_\theta\). S4 specifically checks node statuses rather than all uses of prior information. S5 concerns parsability; passing it does not establish that the plan will execute successfully or achieve the task.
+
+### Diagnostic Reasoning (D)
+
+This dimension assesses the depth and accuracy of the agent's failure analysis.
+
+| Check | What it assesses | Scores |
+|---|---|---|
+| **D1 — Plan Evidence Anchoring** | Whether the reflection correctly interprets and references evidence from the previous round's planning graph. | 1 / 0.5 / 0 |
+| **D2 — Tool Evidence Anchoring** | Whether the reflection correctly interprets and references the previous tool calls and their results. | 1 / 0.5 / 0 |
+| **D3 — Root Cause Localization Depth** | Whether the diagnosis identifies the underlying cause rather than merely describing symptoms. | 1 / 0.5 / 0 |
+| **D4 — Impact Scope Recognition** | Whether the agent identifies downstream nodes and dependency chains affected by an error. | 1 / 0.5 / 0 |
+| **D5 — Evidence Sufficiency** | Whether the diagnosis is adequately supported while avoiding unjustified inference. | 1 / 0.5 / 0 |
+
+*Assistant correction:* The submitted scoring scale ends in 1; the correct scale for all five checks is **1 / 0.5 / 0**. D3's description has been supplied from the paper's definition; the submission provided its name only.
+
+### Evolutionary Strategy (E / ES)
+
+This dimension evaluates the efficiency and precision of the agent's replanning.
+
+| Check | What it assesses | Scores |
+|---|---|---|
+| **E1 — Modification Minimality** | Whether changes to the flawed plan are necessary, without irrelevant revisions. | 1 / 0.5 / 0 |
+| **E2 — Recovery Closure** | Whether the revision fixes the immediate failure and related faulty workflows before or after it. | 1 / 0.5 / 0 |
+| **E3 — Goal Persistence** | Whether the revised plan remains aligned with the original task, without goal drift. | 1 / 0.5 / 0 |
+| **E4 — Strategy Necessity** | Whether new steps have a clear, reasonable justification. | 1 / 0.5 / 0 |
+| **E5 — Problem-Solving Efficacy** | Whether execution succeeds and how many rounds it takes relative to the benchmark reference. | Formula below |
+
+For a query \(q\), define:
+
+- \(G_q\): the reference number of rounds, described by the paper as the optimal number required by the ground truth.
+- \(T_q\): the actual number of rounds needed to complete the task when the updated plan is used in the subsequent workflow.
+- \(S_q\in\{0,1\}\): final success status, with 1 for success and 0 for failure.
+
+Then:
+
+\[
+\operatorname{Score}_q(E5)
+= S_q\cdot\min\!\left(1,\frac{G_q}{T_q}\right).
+\]
+
+*Assistant clarifications:* \(G_q\) is a round count derived from the benchmark reference, not the reference solution itself. The formula uses a **ratio**, rather than subtracting the actual and reference path lengths. A failed run receives 0; for a successful run with positive \(T_q\), extra rounds reduce the score, while matching or beating the reference receives 1. This measures efficiency in rounds, not directly in money, elapsed time, or total tool calls. The paper's description of E5 mentions a real-world environment, but ParaRecover's tool execution uses the simulated backend described above; the score alone does not demonstrate performance on live external APIs.
+
+## Definitions and execution as a DAG
+
+A **directed acyclic graph (DAG)** is a graph with directed edges and no directed cycles. It can represent a process with directed dependencies and no circular dependencies. For example: buy ingredients → cook dinner → eat dinner. The items are **nodes**; the arrows are **edges**.
+
+The paper formalizes its multi-turn parallel execution process as a DAG:
+
+\[
+G=(V,E).
+\]
+
+Here, \(V\) is the set of nodes and \(E\) the set of directed edges. Each node \(v_i\in V\) represents a subtask or tool-use operation. An edge \((v_i,v_j)\in E\) means that \(v_j\) depends on completion of \(v_i\).
+
+The **prerequisite set** of \(v_j\) is the set of nodes with an edge pointing directly into \(v_j\):
+
+\[
+\operatorname{Dep}(v_j)=\{v_i\in V\mid(v_i,v_j)\in E\}.
+\]
+
+A node \(v_j\) is executable only when all its prerequisites are complete:
+
+\[
+\forall v_i\in\operatorname{Dep}(v_j),\quad s(v_i)=1,
+\qquad s(v_i)\in\{0,1\}.
+\]
+
+The state value 1 indicates completion; 0 indicates that the node is not complete.
+
+### Layers and execution order
+
+Nodes can be grouped into layers according to their level in the dependency structure. For example, buying ingredients can be the root, with cooking rice and cooking curry in the next layer. Both cooking tasks depend on buying ingredients, but neither depends on the other, so they can run in parallel. Eating dinner can follow once both are complete.
+
+In the paper's formulation, tool invocations proceed layer-wise according to the DAG's topological structure: prerequisites must be completed before the operations that depend on them. Beginning from the root, the graph is organized into successive dependency layers.
+
+### Rounds and dynamic state inference
+
+A **round** is a cycle in which the agent chooses actions, executes them, and receives results. The topological depth reached in a round is non-deterministic. My interpretation is that both variation in the agent's decisions and variation in execution outcomes, such as tool-call success or failure, can affect progress.
+
+Consequently, the agent cannot determine progress from the round number alone. It must infer its execution state from the available evidence: which tasks succeeded, failed, or remain pending, and which tasks can be executed next.
+
+### Interaction steps and observations
+
+At interaction step \(t\), the agent receives the preceding round's partially executed DAG, \(G^{(t-1)}\), together with observations \(O^{(t)}\) from the recently invoked tools. In the round-by-round interpretation used here, these are the results of tool calls selected in the preceding step, now available to inform decision \(t\).
+
+The superscript \((t)\) on the observations identifies the current interaction step; it does not mean that the agent has already executed the tool calls it will choose at that step.
+
+### Executable frontier
+
+The **executable frontier**, \(F^{(t)}\), is the set of pending nodes whose prerequisites have all been satisfied and which are therefore ready for execution now.
+
+At step \(t\), the agent must inspect the preceding DAG's structural correctness, use the latest observations to diagnose which tool invocations succeeded or failed, and identify the target nodes within the frontier to execute next.
+
+### Diagnostic reflection and graph update
+
+The paper prompts the agent \(A_\theta\) to produce a textual reflection, \(\tau^{(t)}\), followed by an updated graph, \(G^{(t)}\):
+
+\[
+\bigl(\tau^{(t)},G^{(t)}\bigr)
+= A_\theta\bigl(G^{(t-1)},O^{(t)}\bigr).
+\]
+
+In words: the agent uses the preceding graph and the latest tool results to reflect on execution and produce an updated graph. The authors describe this prompted output format as a Chain-of-Thought reasoning paradigm.
+
+## Task sources and simulated tool environment
+
+ParaRecover sources its initial tasks from **BUTTON (Chen et al., 2024a)**. My understanding is that BUTTON generates complex tasks and trajectories that can support multi-turn model training or, in this case, evaluation. It builds complex trajectories by introducing dependencies among diverse atomic tasks. These subtasks and dependencies naturally correspond to the nodes and edges of DAG planning.
+
+The authors also adopt the **tool agent-based simulation approach** from Chen et al. (2024a). A separate AI agent simulates tool responses: the agent being evaluated issues tool calls, and the tool-simulation agent returns the corresponding simulated results.
+
+## Error taxonomy
+
+Earlier failure categories largely describe local function-call mistakes. Multi-turn parallel execution also requires the agent to maintain correct dependencies, decide which operations can run in parallel, and revise the plan after partial completion.
+
+The authors therefore examine recorded agent execution traces to identify additional failure categories, including parallelization errors. They combine these with inherited tool-level errors into a fine-grained taxonomy with **three dimensions and 14 error types**.
+
+The following compact reference paraphrases **Table 12**, supplied with these notes. Error identifiers retain the paper's spelling and capitalization.
+
+| Error type | Meaning |
+|---|---|
+| `Dependence_Error` | A dependency points to the wrong prerequisite node. |
+| `Dependence_Null` | A required dependency is absent. |
+| `Parallelism_Error` | Dependent operations are scheduled in parallel even though one needs the other's result. |
+| `Serial_Error` | Independent operations are given an unnecessary sequential dependency. |
+| `Parameter_Error` | A call uses a parameter name absent from the tool's schema. |
+| `Parameter_Invalid` | A parameter has the correct type but invalid content, such as an impossible date. |
+| `Parameter_Missing` | A required argument is omitted. |
+| `Type_Error` | An argument has the wrong type, such as a string where an integer is required. |
+| `Null_Error` | Tool execution returns an empty result. |
+| `Timeout_Error` | A tool call times out. |
+| `Tool_name_Error` | A call names a tool absent from the available tool list. |
+| `Tool_select_Error` | The agent chooses an available tool that is inappropriate for the intended operation. |
+| `Toolcall_Missing` | A tool call needed to complete the task is omitted. |
+| `Toolcall_Redundancy` | The plan includes an unnecessary tool call. |
+
+## Benchmark data composition
+
+ParaRecover combines two sources of error-containing trajectories:
+
+1. **Recorded errors:** manually curated agent rollout trajectories containing errors that occurred during execution.
+2. **Injected errors:** initially correct trajectories modified by introducing errors drawn from the 14 predefined error types.
+
+The recorded trajectories ground the benchmark in naturally occurring failure patterns in agent rollouts. Injected errors expand its diversity and difficulty in a controlled way. For LEVEL-2 augmentation, further errors can be added downstream of an existing error.
+
+## Editorial clarifications
+
+*Assistant correction:* The submitted notes call the third dimension “Evolutionary Reasoning.” The paper names it **Evolutionary Strategy**.
+
+*Assistant clarifications for Part 2:* The prerequisite set contains **direct predecessors**, rather than every earlier node or every ancestor in the graph. The DAG models the execution setting considered in this paper; agent execution in general need not be parallel or acyclic. Notation and the completion-state subscript were corrected without changing the intended meaning.
+
+*Assistant clarifications for Part 3:* Layers describe dependency position, not similarity of task type. In a general DAG, edges can skip layers and nodes can have prerequisites at different depths; the prerequisite condition remains decisive. A DAG alone also does not require a scheduler to finish every node in one layer before starting any node in the next. The paper adopts a layer-wise execution formulation. The explanation of sources of non-determinism above is retained as my interpretation, rather than an experimentally established decomposition. Failed and pending tasks can both have completion state 0; the binary state does not by itself distinguish them.
+
+*Assistant clarifications for Part 4:* The frontier describes eligibility for execution; selecting target nodes is the agent's decision among those eligible nodes. Tool observations are evidence to interpret, not guaranteed proof of success. The textual reflection is a generated, observable output and is not guaranteed to faithfully expose the model's internal reasoning. The mapping defines this paper's formulation; it does not imply that all agents require this output format.
+
+## Record
+
+Parts 1–5 were received on 15 November 2026; Parts 6–11 were received on 21 November 2026; Part 12 was received on 28 November 2026. Original wording is preserved in the [submission records](https://github.com/dinethcw/agentic-infrastructure/blob/main/records/pararecover-submissions.md). Part 6 includes an attached image of Table 12, paraphrased above. Part 7 records the expanded version of the immediately preceding unfinished submission. AI assistance was used for light copyediting, organization, source verification, mathematical typesetting, table transcription and condensation, and the labeled corrections and clarifications. This partial entry was approved for publication on 28 November 2026. Further notes will be added as reading continues.
